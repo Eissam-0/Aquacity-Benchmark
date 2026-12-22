@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Stage B: datasets, models and scores for one realisation.
 Builds the temporal, spatial and imagery datasets, trains the three networks, the
 tree baselines and the reference forecasts, and writes every score to
@@ -48,7 +47,7 @@ SPH = [1, 6, 24]  # lead times of the spatial network (hours)
 URBAN = np.load(f"{DATA}/score_mask.npy")  # scoring mask from stage A
 log(f"scoring cells: {int(URBAN.sum()):,} of {URBAN.size:,} ({100*URBAN.mean():.1f}%)")
 
-# ---------------- temporal split by event (no leakage) ----------------
+# ================ temporal split by event (no leakage) ================
 ev_sorted = master.sort_values("start_time").reset_index(drop=True)  # events in time order
 # first 70% train, next 15% validation, last 15% test
 n_ev = len(ev_sorted); i_tr, i_va = int(.70*n_ev), int(.85*n_ev)
@@ -72,7 +71,7 @@ WFEAT = np.column_stack([WARR, WDOY, WHOD]).astype(np.float32)
 def hidx(ts):  # time stamp to row number
     return int((pd.Timestamp(ts) - W0).total_seconds() // 3600)
 
-# ---------------- temporal dataset: 30 h of inputs -> peak depth for each of the next 24 h ----------------
+# ================ temporal dataset: from 30 h of inputs, the peak depth of each of the next 24 h ================
 def build_temporal(df):  # one sample per hour of each event
     X, Y, META = [], [], []  # inputs, targets, and (event id, hour, last known peak)
     for _, r in df.iterrows():  # each event
@@ -110,7 +109,7 @@ log(f"temporal  train {Xtr.shape} val {Xva.shape} test {Xte.shape}")
 mu = Xtr.reshape(-1, Xtr.shape[-1]).mean(0); sd = Xtr.reshape(-1, Xtr.shape[-1]).std(0) + 1e-6
 nz = lambda A: (A-mu)/sd  # standardise the inputs
 
-# ---------------- spatial dataset ----------------
+# ================ spatial dataset ================
 # random 96 x 96 tiles: 6 anchor hours per event, 6 tiles per hour
 def build_spatial(df, n_tiles=6, anchors=6, seed=42):
     rng = np.random.default_rng(seed); G = DEM.shape[0]; X, Y, L = [], [], []  # own generator for the tiles
@@ -141,7 +140,7 @@ log(f"spatial   train {Sxtr.shape} val {Sxva.shape} test {Sxte.shape}")
 # mean and spread of each input channel
 smu = Sxtr.mean((0,2,3), keepdims=True); ssd = Sxtr.std((0,2,3), keepdims=True)+1e-3
 
-# ---------------- imagery dataset ----------------
+# ================ imagery dataset ================
 def render_rgb(zone, dem, flood):  # draws the map like an aerial image, with the flood in blue
     from matplotlib.colors import LightSource
     import matplotlib.pyplot as plt
@@ -233,7 +232,7 @@ class AttNet(nn.Module):  # temporal network: transformer encoder
         # one encoder layer, feed forward width 4 x d
         L = nn.TransformerEncoderLayer(d, nh, 4*d, dropout=dr, batch_first=True, activation="gelu")
         s.enc = nn.TransformerEncoder(L, nl)  # stack nl of them
-        # head: last hour's state -> 24 lead times
+        # head: from the last hour's state to the 24 lead times
         s.head = nn.Sequential(nn.Linear(d,128), nn.GELU(), nn.Dropout(dr), nn.Linear(128,hor))
     # softplus keeps the depth positive
     def forward(s,x): return F.softplus(s.head(s.enc(s.pe(s.emb(x)))[:,-1]))
@@ -374,7 +373,7 @@ log("training tabular baselines ...")
 # 300 trees, depth up to 14
 rf = RandomForestRegressor(n_estimators=300, max_depth=14, n_jobs=-1, random_state=0).fit(Ftr, Ytr)
 pred["Random Forest"] = rf.predict(Fte)
-# n_jobs is fixed: XGBoost's multi-output fit gives the same result for a given
+# n_jobs is fixed: XGBoost's fit with 24 outputs gives the same result for a given
 # thread count but not across counts (check_xgb_repeatability.py), and the reported
 # run used 16
 xg = xgb.XGBRegressor(n_estimators=400, max_depth=6, learning_rate=0.05, subsample=0.8,  # 400 trees, depth 6
@@ -423,7 +422,7 @@ def physics_residual(xr, yp):
     """Continuity residual. The source term is the solver's own net vertical source,
     given as an input channel, so the constraint uses the same balance as the labels."""
     zb=xr[:,0:1]; h0=xr[:,1:2]  # bed elevation and current depth
-    q = xr[:,5:6]/1000./3600.   # mm/h -> m/s
+    q = xr[:,5:6]/1000./3600.   # mm/h to m/s
     tot=0.                      # sum over the three lead times
     for k,dt in enumerate(DTS):
         h=yp[:,k:k+1]; eta=h+zb                               # predicted depth and water level
@@ -520,7 +519,7 @@ class FloodUNet(nn.Module):       # vision network: ResNet-18 encoder with a U-N
         def up(i,o): return nn.Sequential(nn.ConvTranspose2d(i,o,2,2),
             nn.Conv2d(o*2,o,3,padding=1), nn.GroupNorm(8,o), nn.SiLU(),
             nn.Conv2d(o,o,3,padding=1), nn.GroupNorm(8,o), nn.SiLU())
-        # 512 -> 256 -> 128 -> 64 -> 32 channels
+        # 512, 256, 128, 64 and then 32 channels
         s.u3=up(512,256); s.u2=up(256,128); s.u1=up(128,64); s.u0=up(64,32)
         s.head=nn.Conv2d(32,1,1)  # one output: flood logit per pixel
     def forward(s,x):
@@ -679,7 +678,7 @@ def expand_sp(sp):  # spread the 3 lead times (1, 6, 24 h) over all 24 by linear
     return out
 SPe_va, SPe_te = expand_sp(SP_va), expand_sp(SP_te)  # for validation and test
 from sklearn.linear_model import RidgeCV             # ridge regression, penalty picked by cross validation
-# three-network fusion: temporal forecast, spatial peak, vision flooded share
+# fusion of the three networks: temporal forecast, spatial peak, vision flooded share
 fus_w=[]  # one ridge model per lead time
 for k in range(HOR):
     # inputs: attention, spatial peak, vision share, constant

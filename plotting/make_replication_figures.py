@@ -1,5 +1,4 @@
-# -*- coding: utf-8 -*-
-"""Figures 6 and 7 of the paper: the ten-realisation replication, from replication_stats.py.
+"""Figures 6 and 7 of the paper: the replication over ten realisations, from replication_stats.py.
 
     fig21_replication_10       Figure 6: skill by model across realisations, and skill against demand
     fig22_ranking_stability_10 Figure 7: ranks, rank correlations, transfer, agreement against k
@@ -75,7 +74,7 @@ b = ax[1]                                     # (b) family skill against extrapo
 d = np.array([R.DEMAND[r] for r in R.REALS])  # demand per realisation (%)
 # family means
 tr = np.array([R.FAM_TREES[r] for r in R.REALS]); nn = np.array([R.FAM_NETS[r] for r in R.REALS])
-jit = np.where(d == 0, np.linspace(-0.12, 0.12, len(d)), 0)            # spread the stacked zero-demand points
+jit = np.where(d == 0, np.linspace(-0.12, 0.12, len(d)), 0)            # spread the stacked points with zero demand
 b.plot(d + jit, tr, "o", color=ORANGE, ms=4.5, label="tree ensembles")
 b.plot(d + jit, nn, "o", color=BLUE, ms=4.5, label="neural models")
 xs = np.linspace(0, d.max(), 2)  # two points for each fitted line

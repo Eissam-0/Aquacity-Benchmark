@@ -1,10 +1,10 @@
-# -*- coding: utf-8 -*-
 """Stage D: figures from the results of realisation 0 (the last one also uses 1 and 2)."""
 import os, json                           # paths and the results file
 import numpy as np, pandas as pd          # arrays and tables
 import matplotlib; matplotlib.use("Agg")  # draw to files, no window
 import matplotlib.pyplot as plt
 from matplotlib.colors import LightSource
+from flood_hours import load_or_count     # hours above 0.15 m for each event
 
 HERE = os.path.dirname(os.path.abspath(__file__))  # folder of this script
 DATA, RES = f"{HERE}/data", f"{HERE}/results"      # stage A and stage B outputs of realisation 0
@@ -32,7 +32,7 @@ A = json.load(open(f"{DATA}/stage_a_stats.json"))  # stage A summary
 # stage B results, if present
 B = json.load(open(f"{RES}/stage_b.json")) if os.path.exists(f"{RES}/stage_b.json") else None
 
-# ---- F12: 41 years of climate trends ----
+# ==== F12: 41 years of climate trends ====
 yr = daily.groupby(daily.index.year)                 # group the days by year
 years = np.array(sorted(daily.index.year.unique()))  # years in the record
 # yearly mean temperature, yearly rain total
@@ -60,9 +60,9 @@ for a,(v,t,c,yl) in zip(ax.flat,[
     a.set_title(t); a.set_ylabel(yl); a.legend(fontsize=8); a.tick_params(axis="x", rotation=45)
 plt.tight_layout(); save("fig12_climate_trends.png")
 
-# ---- F13: event characteristics ----
+# ==== F13: event characteristics ====
 fig,ax = plt.subplots(1,3,figsize=(14,3.8))
-fh = np.load(f"{DATA}/event_flood_hours.npy")  # hours above 0.15 m, per event
+fh = load_or_count(DATA)  # hours above 0.15 m, per event (counted from the event files if needed)
 ax[0].hist(fh, bins=18, color=BLUE, edgecolor="k", lw=.4)
 ax[0].set_title("(a) Hours above the hazard depth")
 ax[0].set_xlabel("hours > 0.15 m"); ax[0].set_ylabel("events")
@@ -84,7 +84,7 @@ ax[2].xaxis.set_major_locator(FixedLocator(_xt)); ax[2].xaxis.set_minor_locator(
 ax[2].xaxis.set_major_formatter(FixedFormatter([str(v) for v in _xt]))
 plt.tight_layout(); save("fig13_event_characteristics.png")
 
-# ---- F14: worst event snapshots ----
+# ==== F14: worst event snapshots ====
 w = master.sort_values("peak_depth", ascending=False).iloc[0]  # event with the deepest water
 d = np.load(f"{DATA}/events/{w.file}")["depths"].astype(np.float32)  # its hourly depth maps
 SMASK = np.load(f"{DATA}/score_mask.npy").astype(bool)  # scoring mask
@@ -115,7 +115,7 @@ save("fig14_event_snapshots.png")
 if B is None:  # the result figures need stage B
     print("stage_b.json not present - skipping result figures"); raise SystemExit
 
-# ---- F15: main comparison ----
+# ==== F15: main comparison ====
 main = B["main"]; order = sorted(main, key=lambda k: main[k]["NSE"])  # models sorted by NSE
 HOR = B["dataset"]["horizon"]  # 24 lead times
 SPLABS = list(B["spatial"]["Spatial PINN (ours)"].keys())  # t+1h, t+6h, t+24h
@@ -132,7 +132,7 @@ ax.set_xlabel("Nash-Sutcliffe efficiency (higher is better)")
 ax.axvline(0, color="k", lw=.8)  # zero line
 plt.tight_layout(); save("fig15_main_comparison.png")
 
-# ---- F16: per-horizon skill ----
+# ==== F16: skill by lead time ====
 fig,ax = plt.subplots(1,2,figsize=(12,4))
 # models shown, if present
 show = ["Three-network fusion (ours)","Attention (ours, temporal)","LightGBM","XGBoost",
@@ -151,7 +151,7 @@ ax[1].set_xlabel("lead time (h)"); ax[1].set_ylabel("NSE"); ax[1].set_title("(b)
 ax[1].legend(fontsize=7, ncol=2)
 plt.tight_layout(); save("fig16_per_horizon.png")
 
-# ---- F17: spatial field ----
+# ==== F17: spatial field ====
 sp = B["spatial"]  # spatial network results
 fig,ax = plt.subplots(1,3,figsize=(13,3.8))
 labs = SPLABS
@@ -166,7 +166,7 @@ for a,t,yl in zip(ax,["(a) Field RMSE","(b) Flood-extent CSI","(c) Field NSE"],[
 ax[0].legend(fontsize=7)
 plt.tight_layout(); save("fig17_spatial_skill.png")
 
-# ---- F18: uncertainty ----
+# ==== F18: uncertainty ====
 P = np.load(f"{RES}/preds.npz")                       # attention forecast on the test set
 Yte, am, asd = P["Yte"], P["att_mean"], P["att_std"]  # targets, mean, spread
 fig,ax = plt.subplots(1,3,figsize=(14,3.9))
@@ -195,7 +195,7 @@ ax[2].set_xlabel("lead time (h)"); ax[2].set_ylabel("peak depth (m)")
 ax[2].set_title("(c) Worst test event"); ax[2].legend(fontsize=8)
 plt.tight_layout(); save("fig18_uncertainty.png")
 
-# ---- F19: ablations ----
+# ==== F19: ablations ====
 ab = B["ablations"]; a5 = ab["A5: NSE drop when feature removed"]  # ablation results; A5 feature drops
 fig,ax = plt.subplots(1,2,figsize=(12,4))
 items = sorted(a5.items(), key=lambda kv: kv[1])  # smallest drop first
@@ -215,7 +215,7 @@ ax[1].set_ylabel("NSE"); ax[1].set_title("(b) Component ablation (A3)")
 for i,v in enumerate(vals2): ax[1].text(i, v, f"{v:.3f}", ha="center", va="bottom", fontsize=9)
 plt.tight_layout(); save("fig19_ablations.png")
 
-# ---- F20: physics ablation on the field ----
+# ==== F20: physics ablation on the field ====
 fig,ax = plt.subplots(figsize=(7,4))
 labs=SPLABS; x=np.arange(len(SPLABS)); wdt=.35  # lead times and bar width
 ax.bar(x-wdt/2, [sp["Spatial PINN (ours)"][l]["RMSE"] for l in labs], wdt, label="with physics (ours)", color=BRAND)
@@ -224,7 +224,7 @@ ax.set_xticks(x); ax.set_xticklabels(labs); ax.set_ylabel("field RMSE (m)")
 ax.legend()
 plt.tight_layout(); save("fig20_physics_ablation.png")
 
-# ---- F21: replication across realisations, and the extrapolation mechanism ----
+# ==== F21: replication across realisations, and the extrapolation mechanism ====
 import glob
 reps = {}  # stage B results of realisations 0 to 2
 for rr in (0, 1, 2):

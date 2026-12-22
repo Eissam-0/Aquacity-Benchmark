@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Stage H: compare the results across every finished realisation.
 
 Nothing that is already saved is trained again. The script adds:
@@ -9,11 +8,11 @@ Nothing that is already saved is trained again. The script adds:
   * the Spearman rank correlation between each pair of realisations
   * a split of the log squared error into model, realisation and interaction
     parts, with events as replicates
-  * transfer: models trained on one realisation tested on the held-out events of
+  * transfer: models trained on one realisation, tested on the held out events of
     every other one, with no retraining
 
-    python stage_h_replication.py 0 1 2      -> results/replication.json   (realisations 0 to 2 only)
-    python stage_h_replication.py            -> results/replication_0_1_..._9.json   (every finished one)
+    python stage_h_replication.py 0 1 2      realisations 0 to 2 only, written to results/replication.json
+    python stage_h_replication.py            every finished one, written to results/replication_0_1_..._9.json
 """
 import os, sys, json, glob, time  # standard library
 import numpy as np
@@ -58,7 +57,7 @@ REALS = sorted(r for r in range(0, 64) if finished(r))  # realisations with a fi
 log("realisations found: %s" % REALS)
 
 
-# ----------------------------------------------------------------- models
+# ================================================================= models
 # the classes below are copied from stage_b_models.py so the saved weights load as
 # they are; importing that module would rerun the whole study
 import math
@@ -138,7 +137,7 @@ def forward(model, X, mu, sd, mc=0):  # prediction in batches of 512; mc > 0 ave
 def trees_of(Ftr, Ytr):  # refit the three tree baselines on realisation r
     # 300 trees, depth up to 14
     rf = RandomForestRegressor(n_estimators=300, max_depth=14, n_jobs=NJ, random_state=0).fit(Ftr, Ytr)
-    # XGBoost's multi-output fit only repeats exactly for a fixed thread count
+    # XGBoost's fit with 24 outputs only repeats exactly for a fixed thread count
     # (check_xgb_repeatability.py: 4, 8 and 16 threads give PSS 0.329, 0.343 and 0.365 on
     # realisation 0). The study ran it on 16 threads, so the refit does too.
     xg = xgb.XGBRegressor(n_estimators=400, max_depth=6, learning_rate=0.05, subsample=0.8,
@@ -156,7 +155,7 @@ def tree_predict(models, F):  # forecasts of the three tree models
             "LightGBM": np.column_stack([m.predict(F) for m in lgbms])}
 
 
-# ----------------------------------------------------------------- per realisation
+# ================================================================= per realisation
 def load(r):  # datasets and saved outputs of realisation r
     data, res = dirs(r)
     c = np.load(os.path.join(res, "datasets.npz"))  # datasets cached by stage B
@@ -229,7 +228,7 @@ for r in REALS:  # each realisation
 
 MODELS = [m for m in PSS[REALS[0]] if all(m in PSS[r] for r in REALS)]  # models present in every realisation
 
-# ----------------------------------------------------------------- ranking stability
+# ================================================================= ranking stability
 # rank of each model in each realisation, 1 = best
 rank = {r: {m: i + 1 for i, m in enumerate(sorted(MODELS, key=lambda k: -PSS[r][k]))} for r in REALS}
 stability = {}
@@ -255,11 +254,11 @@ for i, a in enumerate(REALS):
         va = [PSS[a][m] for m in MODELS]; vb = [PSS[b][m] for m in MODELS]
         corr["%d-%d" % (a, b)] = float(sstats.spearmanr(va, vb).statistic)
 
-# ----------------------------------------------------------------- variance decomposition
+# ================================================================= variance decomposition
 # log squared error per (model, realisation, event): sums of squares for the
 # realisation, the model and their interaction, with events as replicates
 def decompose(relative):
-    """Variance components of per-event loss.
+    """Variance components of the loss per event.
 
     relative=True analyses log(MSE_model / MSE_persistence) on the same event, which
     removes how hard the event is and leaves the differences between models; False
@@ -325,7 +324,7 @@ variance = {"absolute_log_mse": {"realisation": ss_r / ss_tot, "model": ss_m / s
                      "decomposition uses log(MSE_model / MSE_persistence) on the same event, which "
                      "removes event difficulty; persistence itself is excluded from it.")}
 
-# ----------------------------------------------------------------- event-level bootstrap
+# ================================================================= bootstrap by event
 rng = np.random.default_rng(0)  # fixed seed
 boot = {}
 for r in REALS:                                        # each realisation
@@ -340,7 +339,7 @@ for r in REALS:                                        # each realisation
         out[m] = [float(np.percentile(s, 2.5)), float(np.percentile(s, 97.5))]  # 95% interval
     boot[r] = out
 
-# ----------------------------------------------------------------- cross-realisation transfer
+# ================================================================= transfer between realisations
 transfer = {}
 for src in REALS:  # train on src
     Ds, Ms = REAL_DATA[src]["D"], REAL_DATA[src]["models"]
@@ -364,7 +363,7 @@ for src in REALS:  # train on src
 # the source training maximum, against the transferred skill of each model family
 TREES = {"Random Forest", "XGBoost", "LightGBM"}  # tree ensembles
 demand, fam_skill = {}, {"trees": [], "networks": [], "all": []}
-for k, v in transfer.items():  # each source -> target pair
+for k, v in transfer.items():  # each pair of source and target
     s, tg = map(int, k.split("->"))
     # share above the source training maximum
     demand[k] = float(np.mean(REAL_DATA[tg]["D"]["Yte"] > REAL_DATA[s]["D"]["Ytr"].max()))

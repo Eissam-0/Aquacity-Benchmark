@@ -1,6 +1,5 @@
-# -*- coding: utf-8 -*-
-"""Statistics of the ten-realisation replication, shared by make_replication_figures.py and
-make_schematics.py, so each number is computed in one place. Run it to print them.
+"""Statistics of the replication over ten realisations, shared by make_replication_figures.py
+and make_schematics.py, so each number is computed in one place. Run it to print them.
 
 Sources: run/results/replication_0_..._9.json (stage_h over every finished realisation),
 run/results/extrapolation_all.json (stage_g all), and each realisation's stage_b.json,
@@ -61,7 +60,7 @@ def v(m):  # skill of model m in every realisation
     return np.array([PSS[r][m] for r in REALS])
 
 
-# ---------------------------------------------------------------- paired tests across realisations
+# ================================================================ paired tests across realisations
 def paired(a, b):  # fusion against model b: mean gap, wins, Wilcoxon p
     d = v(a) - v(b)
     return dict(mean=float(d.mean()), wins=int((d > 0).sum()), p=float(stats.wilcoxon(d).pvalue))
@@ -71,11 +70,11 @@ def paired(a, b):  # fusion against model b: mean gap, wins, Wilcoxon p
 PAIRED = {m: paired(FUS, m) for m in ORDER if m not in (FUS, "Climatology", "Spatial PINN only")}
 _ps = sorted(PAIRED.items(), key=lambda kv: kv[1]["p"])  # smallest p first
 _run = 0.0                                               # running maximum for the Holm step
-for i, (m, d) in enumerate(_ps):                      # Holm step-down adjustment
+for i, (m, d) in enumerate(_ps):                      # Holm's step down adjustment
     _run = max(_run, min(1.0, (len(_ps) - i) * d["p"]))
     d["p_holm"] = _run
 
-# ---------------------------------------------------------------- family view
+# ================================================================ family view
 # mean skill of the trees, per realisation
 FAM_TREES = {r: float(np.mean([PSS[r][m] for m in TREES])) for r in REALS}
 FAM_NETS = {r: float(np.mean([PSS[r][m] for m in NETS])) for r in REALS}  # mean skill of the networks
@@ -96,7 +95,7 @@ WITH_DEMAND = [r for r in REALS if DEMAND[r] > 0]  # realisations with some dema
 NO_DEMAND = [r for r in REALS if DEMAND[r] == 0]   # and with none
 
 
-# ---------------------------------------------------------------- agreement against number of realisations
+# ================================================================ agreement against number of realisations
 def _winners(reals):  # models with the best mean rank over a set of realisations, and all mean ranks
     mr = {m: np.mean([RANK[r][m] for r in reals]) for m in MODELS}  # mean rank per model
     best = min(mr.values())
@@ -139,7 +138,7 @@ def consensus_without(r_out):  # consensus order with one realisation left out
     return sorted(ORDER, key=lambda m: np.mean([RANK[r][m] for r in reals]))
 
 
-# ---------------------------------------------------------------- the corpora
+# ================================================================ the corpora
 def corpus(r):  # event counts and the split of one realisation's corpus
     ev = pd.read_csv(os.path.join(_dir("data", r), "flood_events.csv"),
                      parse_dates=["start_time", "end_time"]).sort_values("start_time").reset_index(drop=True)

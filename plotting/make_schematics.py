@@ -1,9 +1,8 @@
-# -*- coding: utf-8 -*-
 """Draw the schematic figures of the paper and the graphical abstract.
 
     fig01_pipeline         the whole framework (Figure 1)
     fig02_terrain          the generated city, from data/dem.npy and data/zone.npy (Figure 2)
-    fig10_wca2d            one routing sub-step (not used in the paper)
+    fig10_wca2d            one routing substep (not used in the paper)
     fig11_architecture     the three networks (Figure 4)
     graphical_abstract     the main finding, at the journal's print size
 
@@ -135,7 +134,7 @@ def fig_stencil():
     ax.set_xlim(0, 7.0); ax.set_ylim(-0.05, 3.3); ax.axis("off"); ax.set_aspect("equal")
     s, g = 0.78, 0.36                                           # cell size, gap between cells
     cx, cy = 1.62, 1.62  # centre cell
-    # illustrative water-surface elevations eta = h + z_b (m)
+    # illustrative water surface elevations eta = h + z_b (m)
     eta = {"C": 10.40, "N": 10.55, "E": 10.30, "S": 10.10, "W": 10.35}
     pos = {"C": (cx, cy), "N": (cx, cy + s + g), "S": (cx, cy - s - g),  # cell positions
            "E": (cx + s + g, cy), "W": (cx - s - g, cy)}
@@ -229,7 +228,7 @@ def graphical_abstract():
     a0.text(0.5, 0.02, "%d to %d flood events each" % (min(ev), max(ev)), fontsize=FS, color=INK2,
             ha="center", va="top", transform=a0.transAxes)
     a0.set_title("One generator,\nten seeds", fontsize=FT, color=INK, loc="left", pad=2)
-    # (2) the family means across realisations; realisation 0 is the single-basin study
+    # (2) the family means across realisations; realisation 0 is the single basin study
     a1 = fig.add_subplot(gs[1])
     x = np.arange(R10.N)
     a1.axvspan(-0.45, 0.45, color=ORANGE_T, lw=0)  # shade realisation 0

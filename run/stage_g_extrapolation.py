@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Stage G: how far each test set goes beyond the training range.
 
 The split is in time order, so the test events are the latest ones. When they are
@@ -6,8 +5,8 @@ deeper than anything seen in training, a model that cannot go past its training
 range has no way to forecast them. This script measures that share for each
 realisation and puts it next to the skill of each model family.
 
-    python stage_g_extrapolation.py         realisations 0, 1, 2  -> results/extrapolation.json
-    python stage_g_extrapolation.py all     every finished one    -> results/extrapolation_all.json
+    python stage_g_extrapolation.py         realisations 0, 1, 2, written to results/extrapolation.json
+    python stage_g_extrapolation.py all     every finished one, written to results/extrapolation_all.json
 """
 import os, json, sys
 import numpy as np

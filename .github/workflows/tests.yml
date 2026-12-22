@@ -1,0 +1,17 @@
+name: tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      # only what the tests need; requirements.txt has the full list
+      - run: pip install numpy==2.4.5 numba==0.65.1 pandas==3.0.2 pytest==9.1.1
+      - run: pytest

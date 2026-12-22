@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Stage A: build one synthetic city and its flood record.
 Makes the terrain and the land use, grows 41 years of hourly weather from one seed
 day, and runs the 2D shallow water solver (WCA2D) to get the flood depths that the
@@ -11,7 +10,7 @@ import numpy as np
 import pandas as pd                        # tables for the weather and the event list
 from datetime import datetime, timedelta   # dates of the weather record
 from scipy.ndimage import gaussian_filter  # smoothing of the terrain
-from numba import njit, prange             # compiles the flood solver loop
+from wca2d import flood_step               # the WCA2D flood solver, in its own file so it can be tested
 
 import sys                                           # the realisation number comes from the command line
 REAL = int(sys.argv[1]) if len(sys.argv) > 1 else 0  # realisation 0 to 9 (default 0)
@@ -25,7 +24,7 @@ T0 = time.time()                 # start time of the run
 # print a message with the time since the start
 def log(m): print(f"[{time.time()-T0:7.1f}s] {m}", flush=True)
 
-# ---------------- settings ----------------
+# ================ settings ================
 GRID, CELL_M = 256, 100.0  # 256 x 256 cells of 100 m, so the map is 25.6 km wide
 SIM_YEARS = 41             # years of hourly weather
 # latitude (degrees), mean temperature and its seasonal swing (deg C)
@@ -64,7 +63,7 @@ ZONE_GA = {0:(0.,0.,0.),1:(20.,110.,.35),2:(8.,90.,.25),3:(2.,70.,.12),
            4:(4.,80.,.18),5:(25.,120.,.40),6:(0.5,50.,.05)}
 MANNING = {0:.020,1:.035,2:.040,3:.025,4:.028,5:.070,6:.016}  # Manning's n per zone
 
-# ---------------- 1. terrain: Perlin noise over several octaves ----------------
+# ================ 1. terrain: Perlin noise over several octaves ================
 def _perlin(grid, res, rng):  # one layer of Perlin noise with res x res random gradients
     d = grid // res           # cells per gradient square
     # random unit gradient vector at each corner
@@ -143,7 +142,7 @@ if cur_max > 0: DRAIN = (DRAIN*(D_DESIGN/cur_max)).astype(np.float32)
 log(f"DEM {DEM.min():.1f}-{DEM.max():.1f} m | sea cells {(ZONE==0).sum()} | "
     f"drain max {DRAIN.max()*3600*1000/CELL_AREA:.1f} mm/h")
 
-# ---------------- 2. weather: 41 years hourly from one seed day ----------------
+# ================ 2. weather: 41 years hourly from one seed day ================
 # daily values first, then spread over the hours
 def simulate_weather(init, n_years=SIM_YEARS, seed=SEED_CLIM):
     rng = np.random.default_rng(seed)  # weather generator, seeded per realisation
@@ -209,11 +208,11 @@ def simulate_weather(init, n_years=SIM_YEARS, seed=SEED_CLIM):
         # bell curve around the peak hour, sums to 1
         w = np.exp(-0.5*((hrs-peaks[j])/sig[j])**2); w /= w.sum()
         hR[d*24:(d+1)*24] = dR[d]*w  # hourly rain for that day
-    # --- Hargreaves reference evapotranspiration (FAO-56 extraterrestrial radiation) ---
+    # Hargreaves reference evapotranspiration, with the extraterrestrial radiation of FAO paper 56
     # day of year for every day
     doy = np.array([(start + timedelta(days=int(d))).timetuple().tm_yday for d in range(n_days)])
     phi = np.deg2rad(LAT_DEG)  # latitude in radians
-    dr = 1.0 + 0.033*np.cos(2*np.pi*doy/365.0)                 # inverse earth-sun distance
+    dr = 1.0 + 0.033*np.cos(2*np.pi*doy/365.0)                 # inverse relative distance from the earth to the sun
     dec = 0.409*np.sin(2*np.pi*doy/365.0 - 1.39)               # solar declination
     ws = np.arccos(np.clip(-np.tan(phi)*np.tan(dec), -1.0, 1.0))   # sunset hour angle
     # radiation at the top of the atmosphere (MJ/m2/day); 0.0820 is the solar constant in MJ/m2/min
@@ -223,7 +222,7 @@ def simulate_weather(init, n_years=SIM_YEARS, seed=SEED_CLIM):
     Tmax = dT + amp_d; Tmin = dT - amp_d  # daily max and min temperature
     ET0_day = 0.0023*Ra*(dT + 17.8)*np.sqrt(np.maximum(Tmax - Tmin, 0.0))  # Hargreaves formula, mm/day
     ET0_day = np.clip(ET0_day, 0.0, None)  # no negative values
-    # spread the daily total over the daylight hours as a half-sine
+    # spread the daily total over the daylight hours as half a sine wave
     hrs = np.arange(24)                                     # hours of the day
     shape = np.clip(np.sin(np.pi*(hrs - 6)/12.0), 0, None)  # zero before 06:00 and after 18:00
     shape = shape/shape.sum()                               # weights sum to 1
@@ -244,72 +243,23 @@ log(f"weather {weather.shape} | {weather.index[0].date()} -> {weather.index[-1].
     f"wet days {is_wet.sum():,} ({100*is_wet.mean():.1f}%) | storms {is_storm.sum():,} | "
     f"mean annual rain {daily_rain.sum()/SIM_YEARS:.0f} mm | max 24h {daily_rain.max():.1f} mm")
 
-# ---------------- 3. WCA2D shallow-water solver ----------------
-@njit(cache=True, fastmath=True)  # compiled with numba: this loop is the slow part
-def flood_step(h, zb, nman, relax, dx, dt):
-    """Weighted cellular-automata step (Guidolin et al. 2016).
+# ================ 3. WCA2D shallow water solver ================
+# flood_step, one routing substep of the solver, is in wca2d.py
 
-    The volume leaving a cell is set by Manning's law evaluated toward the
-    steepest downhill neighbour and then scaled by that neighbour's weight,
-    so surface roughness controls the routing speed. The relaxation cap and
-    the available-depth cap preserve unconditional stability and mass.
-    """
-    H, W = h.shape; dh = np.zeros_like(h)  # change of depth in each cell
-    for i in range(1, H-1):                # skip the border cells
-        for j in range(1, W-1):
-            hc = h[i,j]              # water depth here (m)
-            if hc <= 1e-6: continue  # dry cell, nothing to move
-            eta = hc + zb[i,j]       # water surface level
-            # drop in water level toward north and south
-            dn = eta-(h[i-1,j]+zb[i-1,j]); ds = eta-(h[i+1,j]+zb[i+1,j])
-            de = eta-(h[i,j+1]+zb[i,j+1]); dw = eta-(h[i,j-1]+zb[i,j-1])  # and toward east and west
-            tot = 0.0; dmax = 0.0  # sum of the positive drops, and the largest one
-            if dn > 0:  # only lower neighbours take water
-                tot += dn
-                if dn > dmax: dmax = dn
-            if ds > 0:
-                tot += ds
-                if ds > dmax: dmax = ds
-            if de > 0:
-                tot += de
-                if de > dmax: dmax = de
-            if dw > 0:
-                tot += dw
-                if dw > dmax: dmax = dw
-            if tot <= 0.0: continue  # no lower neighbour, the water stays
-            # Manning discharge toward the steepest neighbour, as an equivalent depth
-            n = nman[i,j]  # roughness of this cell
-            if n <= 0.0: n = 0.03  # default if a cell has no roughness
-            slope = dmax/dx  # water surface slope toward the steepest neighbour
-            v = (hc**(2.0/3.0))*np.sqrt(slope)/n  # flow speed from Manning's formula (m/s)
-            i_max = v*hc*dt/dx  # depth that can leave toward that neighbour in one sub-step (m)
-            wmax = dmax/tot  # share of the steepest neighbour
-            move = i_max/wmax  # total depth to move so the steepest neighbour gets i_max
-            cap = relax*tot  # relaxation limit, keeps the scheme stable
-            if move > cap: move = cap
-            if move > hc: move = hc  # never more than the water in the cell
-            if move <= 0.0: continue
-            if dn > 0: dh[i-1,j] += move*dn/tot  # share the water among the lower neighbours by their drop
-            if ds > 0: dh[i+1,j] += move*ds/tot
-            if de > 0: dh[i,j+1] += move*de/tot
-            if dw > 0: dh[i,j-1] += move*dw/tot
-            dh[i,j] -= move  # and take it out of this cell
-    return dh
-
-ROUTE_STEPS, RELAX = 30, 0.22      # 30 routing sub-steps per hour, relaxation 0.22
-ROUTE_DT = 3600.0/ROUTE_STEPS      # 120 s per sub-step
+ROUTE_STEPS, RELAX = 30, 0.22      # 30 routing substeps per hour, relaxation 0.22
+ROUTE_DT = 3600.0/ROUTE_STEPS      # 120 s per substep
 PONDING_M, HAZARD_M = 0.001, 0.15  # 1 mm counts as ponding; 0.15 m is the hazard depth for an event
 # floods are scored only on developed land above the highest still water level of
 # the record, so the sea alone can never flood a scored cell
 MAX_ETA = None  # set once the weather is known
 
 def water_balance_step(depth_mm, Fc, rain, et0, drain_mmh, want_src=False):
-    """One hour of the per-cell vertical water balance, in millimetres.
+    """One hour of the vertical water balance of every cell, in millimetres.
 
     Rain lands on every cell. Water on the pervious fraction, together with any
     water already ponded, may infiltrate at the Green-Ampt rate; the impervious
     fraction cannot infiltrate. Drainage and evapotranspiration then remove
-    water. The sea enters as a fixed-head boundary in the routing, not here.
+    water. The sea enters as a fixed head boundary in the routing, not here.
     """
     # water that could soak in: rain on the pervious part plus what is ponded
     avail_inf = rain*(1.0 - IMPERM) + depth_mm
@@ -411,10 +361,10 @@ def simulate_event(ev, w):  # full 2D run over one event window
         h = depth_mm/1000.0  # mm to m
         slv = sea_a[k]  # sea level this hour
         h[sea] = np.maximum(0.0, slv-DEM[sea])  # sea cells take the sea level (fixed head)
-        for _ in range(ROUTE_STEPS):  # 30 routing sub-steps
+        for _ in range(ROUTE_STEPS):  # 30 routing substeps
             h = h + flood_step(h, DEM, NMAN, RELAX, CELL_M, ROUTE_DT)  # move the water
             np.maximum(h, 0.0, out=h)  # no negative depths
-            h[sea] = np.maximum(0.0, slv-DEM[sea])  # reset the sea after each sub-step
+            h[sea] = np.maximum(0.0, slv-DEM[sea])  # reset the sea after each substep
         depth_mm = h*1000.0  # back to mm for the next hour
         st = h.copy(); st[sea] = 0.0  # depth map without the sea
         stack[k] = st
