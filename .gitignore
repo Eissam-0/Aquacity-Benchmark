@@ -1,0 +1,10 @@
+# generated corpora and results: archived on Zenodo, too large for git
+run/data/
+run/data_r*/
+run/results/
+run/results_r*/
+run/*.log
+figures/
+__pycache__/
+*.pyc
+.ipynb_checkpoints/

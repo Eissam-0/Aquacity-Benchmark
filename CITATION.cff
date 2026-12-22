@@ -1,0 +1,31 @@
+cff-version: 1.2.0
+message: "If you use this software or the generated data, please cite them as below."
+type: software
+title: "AquaCity: code, generated corpora and model results for a reseedable synthetic flood benchmark"
+version: 1.0.0
+date-released: 2026-12-22
+doi: 10.5281/zenodo.25524929
+license: MIT
+repository-code: "https://github.com/Eissam-0/aquacity-benchmark"
+abstract: "A reseedable synthetic flood benchmark: one seed day grows a coastal city and 41 years of hourly weather, a mass-conserving shallow-water solver produces the floods, and the same model comparison is repeated on ten independent realisations."
+authors:
+  - family-names: "Bakkour"
+    given-names: "Issam"
+    affiliation: "ISISA Team, Faculty of Sciences, Abdelmalek Essaadi University, Tetouan, Morocco"
+    email: "issam.bakkour@etu.uae.ac.ma"
+  - family-names: "El Khattabi"
+    given-names: "Zaynab"
+    affiliation: "ISISA Team, Faculty of Sciences, Abdelmalek Essaadi University, Tetouan, Morocco"
+    email: "z.elkhattabi@uae.ac.ma"
+  - family-names: "Abdoun"
+    given-names: "Otman"
+    affiliation: "ISISA Team, Faculty of Sciences, Abdelmalek Essaadi University, Tetouan, Morocco"
+    email: "o.abdoun@uae.ac.ma"
+keywords:
+  - "Model evaluation"
+  - "Replicability"
+  - "Benchmarking"
+  - "Synthetic data"
+  - "Urban flood forecasting"
+  - "Extrapolation"
+  - "Machine learning"
